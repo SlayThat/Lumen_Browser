@@ -663,21 +663,25 @@
   function openMenu(el, items, x, y, alignRight) {
     closeMenus();
     el.textContent = '';
+    let mi = 0;
     for (const it of items) {
-      if (it.sep) { el.append(h('div', { class: 'msep', role: 'separator' })); continue; }
+      mi++;
+      if (it.sep) { const sp = h('div', { class: 'msep', role: 'separator' }); sp.style.setProperty('--i', mi); el.append(sp); continue; }
       if (it.zoom) {
         const val = h('span', { class: 'zv', text: Math.round((S.nav.zoom || 1) * 100) + '%' });
         const z = (dir) => () => { L.send('cmd', 'zoom', dir); setTimeout(() => { val.textContent = Math.round((S.nav.zoom || 1) * 100) + '%'; }, 120); };
-        el.append(h('div', { class: 'mzoom' }, h('span', { class: 'ml', text: 'Zoom' }),
+        el.append(Object.assign(h('div', { class: 'mzoom' }, h('span', { class: 'ml', text: 'Zoom' }),
           h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Zoom out', text: '−', onclick: z('out') }), val,
           h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Zoom in', text: '+', onclick: z('in') }),
-          h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Reset zoom', text: '1:1', onclick: z('reset') })));
+          h('button', { class: 'ib sm', type: 'button', 'aria-label': 'Reset zoom', text: '1:1', onclick: z('reset') })), {}));
+        el.lastChild.style.setProperty('--i', mi);
         continue;
       }
-      el.append(h('button', {
+      el.append(Object.assign(h('button', {
         class: 'mi', type: 'button', role: 'menuitem', disabled: it.enabled === false,
         onclick: () => { hidePop(el); if (el.id === 'ctx') { if (it.id) L.send('ctx:run', it.id); } if (it.run) it.run(); }
-      }, h('span', { class: 'ml', text: it.label }), it.key ? h('span', { class: 'mk', text: it.key }) : null));
+      }, h('span', { class: 'ml', text: it.label }), it.key ? h('span', { class: 'mk', text: it.key }) : null), {}));
+      el.lastChild.style.setProperty('--i', mi);
     }
     el.hidden = false;
     const w = el.offsetWidth, hh = el.offsetHeight;
