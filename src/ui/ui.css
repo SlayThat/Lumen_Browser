@@ -196,6 +196,11 @@ html[data-motion="on"] .ib:active:not(:disabled){transform:scale(.9);transition:
 html[data-motion="on"] .tab{transition:background .12s,transform .38s cubic-bezier(.3,1.6,.5,1)}
 html[data-motion="on"] .tab:active:not(.dragging){transform:scale(.975);transition:background .12s,transform .08s ease-out}
 html[data-motion="on"] .tab[aria-selected="true"]:hover{background:transparent}
+.pop .mi,.pop .mzoom{--i:0}
+html[data-motion="on"] .pop{transform:scale(.5,.32);transition:opacity .14s ease,transform .16s cubic-bezier(.4,0,1,1)}
+html[data-motion="on"] .pop.in{transform:none;transition:opacity .2s ease,transform .55s cubic-bezier(.3,1.2,.4,1)}
+html[data-motion="on"] .pop.in .mi,html[data-motion="on"] .pop.in .mzoom,html[data-motion="on"] .pop.in .msep{animation:miin .34s cubic-bezier(.2,.9,.3,1) both;animation-delay:calc(var(--i) * 22ms + 40ms)}
+@keyframes miin{from{opacity:0;transform:translateY(-6px) scale(.97)}to{opacity:1;transform:none}}
 .rip{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none}
 .rip i{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:var(--glow);pointer-events:none}
 

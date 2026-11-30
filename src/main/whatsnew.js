@@ -5,6 +5,11 @@
 //
 // feature: { chip, title, text, steps?: [..], art?: 'newtab' | 'whatsnew' | 'downloads' | 'menu' | 'rows', rows?: [[label, state], ..], color: 1-4 }
 const NOTES = [
+  { version: '0.12.0', features: [
+    { chip: 'Liquid Glass motion', title: 'Menus that grow out of their button', color: 1, art: 'rows', rows: [['Menus and panels', 'Grow from the button'], ['Menu items', 'Fade in one by one'], ['Closing', 'Quick and quiet']],
+      text: 'Menus and panels no longer just appear. They now grow out of the button you pressed with a soft spring, and their items fade in one after another. Closing is quick so it never gets in your way. It follows the Liquid glass animations switch in Settings and stays off if your system asks for reduced motion.',
+      steps: ['Click the menu button, the downloads button or the key button.', 'Right-click a page to see the same effect.', 'To turn it off, open Settings and switch off Liquid glass animations.'] },
+  ] },
   { version: '0.11.0', features: [
     { chip: 'Liquid Glass motion', title: 'Glass that moves', color: 1, art: 'rows', rows: [['Active tab', 'Glass slides to it'], ['Pointer', 'Glow follows it'], ['Press', 'Squish and ripple']],
       text: 'The toolbar now moves the way liquid glass should. A glass pill stretches and slides from one tab to the next, buttons swell and glow where your pointer is, and a soft ripple spreads when you press. It turns itself off if your system asks for reduced motion, and you can switch it off in Settings.',
