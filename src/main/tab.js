@@ -144,6 +144,7 @@ class Tab {
       this.showError('PAGE_CRASHED', details.reason, this.url);
     });
 
+    wc.on('focus', () => win.onPaneFocus(this));
     wc.on('context-menu', (e, params) => { this.ctxParams = params; win.showContext(this, params); });
     wc.on('found-in-page', (e, result) => win.send('find:result', { active: result.activeMatchOrdinal, matches: result.matches }));
 

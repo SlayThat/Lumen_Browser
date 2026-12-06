@@ -11,6 +11,20 @@ const { isSecureUrl } = require('./omnibox');
 let nextWinId = 1;
 const MAX_CLOSED = 20;
 
+// Split view geometry. Pure, so it can be tested without Electron.
+const SPLIT_MIN = 0.2, SPLIT_MAX = 0.8;
+function splitLayout(avail, gap, ratio, x0) {
+  const r = Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, Number.isFinite(ratio) ? ratio : 0.5));
+  const usable = Math.max(0, avail - gap);
+  const aw = Math.round(usable * r);
+  const bw = Math.max(0, usable - aw);
+  return { ax: x0, aw, dx: x0 + aw, bx: x0 + aw + gap, bw };
+}
+function ratioFromX(relX, avail, gap) {
+  const usable = Math.max(1, avail - gap);
+  return Math.max(SPLIT_MIN, Math.min(SPLIT_MAX, (relX - gap / 2) / usable));
+}
+
 class Win {
   constructor(opts = {}) {
     this.id = nextWinId++;
@@ -179,11 +193,99 @@ class Win {
     this.ui.setBounds({ x: 0, y: 0, width: w, height: uiH });
     this.ui.setVisible(uiH > 0);
     const a = this.active;
-    if (a && a.view) {
-      const top = (S.settings.data.underlay || full) ? 0 : this.stripH();
+    const top = (S.settings.data.underlay || full) ? 0 : this.stripH();
+    const sp = this.splitTabs();
+    if (sp) {
+      const g = this.splitGeometry(w, sw);
+      const hh = Math.max(0, h - top);
+      if (sp[0].view) sp[0].view.setBounds({ x: g.ax, y: top, width: g.aw, height: hh });
+      if (sp[1].view) sp[1].view.setBounds({ x: g.bx, y: top, width: g.bw, height: hh });
+      if (this.divider) this.divider.setBounds({ x: g.dx, y: top, width: C.SPLIT_GAP, height: hh });
+    } else if (a && a.view) {
       a.view.setBounds({ x: sw, y: top, width: Math.max(0, w - sw), height: Math.max(0, h - top) });
     }
     this.pushState();
+  }
+
+  // ---------- split view ----------
+  // Two tabs side by side. split = { a, b, ratio }: tab a is the left page, b the right one; the active tab is always one of them.
+  splitTabs() {
+    if (!this.split) return null;
+    const a = this.findTab(this.split.a), b = this.findTab(this.split.b);
+    return (a && b) ? [a, b] : null;
+  }
+  splitGeometry(w, sw) {
+    const avail = Math.max(0, w - sw), gap = C.SPLIT_GAP;
+    return splitLayout(avail, gap, this.split.ratio, sw);
+  }
+  startSplit(partnerId) {
+    if (this.split || this.closed || this.isFullscreen()) return;
+    const a = this.active;
+    if (!a) return;
+    let b = Number.isInteger(partnerId) && partnerId !== a.id ? this.findTab(partnerId) : null;
+    if (!b) {
+      const others = this.tabs.filter(t => t.id !== a.id);
+      b = others.sort((x, y) => (y.lastActive || 0) - (x.lastActive || 0))[0] || this.newTab(NEWTAB, { background: true });
+    }
+    this.split = { a: a.id, b: b.id, ratio: 0.5 };
+    b.ensureAwake();
+    b.lastActive = Date.now();
+    this.ensureDivider();
+    this.bw.contentView.addChildView(b.view);
+    this.bw.contentView.addChildView(this.divider);
+    this.bw.contentView.addChildView(this.ui);
+    this.layout();
+    this.tabs.forEach(t => t.applyInset());
+    this.lastHash = null;
+    this.pushState();
+    this.captureSoon();
+  }
+  endSplit() {
+    if (!this.split) return;
+    const sp = this.splitTabs();
+    this.split = null;
+    if (sp) for (const t of sp) if (t.id !== this.activeId && t.view) this.detachView(t.view);
+    this.removeDivider();
+    if (!this.closed) { this.layout(); this.lastHash = null; this.pushState(); this.captureSoon(); }
+  }
+  ensureDivider() {
+    if (this.divider) return;
+    this.divider = new WebContentsView({
+      webPreferences: {
+        preload: path.join(__dirname, '..', 'preload', 'ui-preload.js'),
+        partition: 'lumen-ui',
+        contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false, spellcheck: false
+      }
+    });
+    this.divider.setBackgroundColor('#00000000');
+    const dwc = this.divider.webContents;
+    this.dividerId = dwc.id;
+    S.uiToWin.set(dwc.id, this);
+    dwc.on('will-navigate', (e) => e.preventDefault());
+    dwc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    dwc.loadURL('lumen://app/divider.html').catch(() => {});
+  }
+  removeDivider() {
+    const v = this.divider;
+    if (!v) return;
+    this.divider = null;
+    S.uiToWin.delete(this.dividerId);
+    try { this.bw.contentView.removeChildView(v); } catch (e) { /* already gone */ }
+    try { if (!v.webContents.isDestroyed()) v.webContents.close(); } catch (e) { /* already gone */ }
+  }
+  splitDrag(screenX) {
+    if (!this.split || !Number.isFinite(screenX)) return;
+    const [w] = this.bw.getContentSize();
+    const sw = this.sideW();
+    const cb = this.bw.getContentBounds();
+    const avail = Math.max(1, w - sw);
+    this.split.ratio = ratioFromX(screenX - cb.x - sw, avail, C.SPLIT_GAP);
+    this.layout();
+  }
+  splitReset() { if (this.split) { this.split.ratio = 0.5; this.layout(); } }
+  // Clicking into the other page makes it the active tab (address bar, zoom, find all follow it).
+  onPaneFocus(tab) {
+    if (this.split && !this.closed && tab.id !== this.activeId && (tab.id === this.split.a || tab.id === this.split.b)) this.activate(tab.id, { focus: false });
   }
   setUiLayout(mode, extra) {
     this.uiMode = mode;
@@ -243,11 +345,12 @@ class Win {
   activate(id, opts = {}) {
     const t = this.findTab(id);
     if (!t) return;
+    if (this.split && id !== this.split.a && id !== this.split.b) this.endSplit();
     const prev = this.active;
     if (prev && prev !== t) {
       prev.stopFind();
       prev.lastActive = Date.now();
-      if (prev.view) this.detachView(prev.view);
+      if (prev.view && !this.split) this.detachView(prev.view);
     }
     this.activeId = id;
     this.autofill.hide();
@@ -256,6 +359,7 @@ class Win {
     t.ensureAwake();
     require('./extensions').selectTab(t);
     this.bw.contentView.addChildView(t.view);
+    if (this.divider) this.bw.contentView.addChildView(this.divider);
     this.bw.contentView.addChildView(this.ui); // keep the glass UI on top
     this.layout();
     t.applyInset();
@@ -276,11 +380,16 @@ class Win {
       if (this.closedTabs.length > MAX_CLOSED) this.closedTabs.shift();
     }
     const wasActive = t.id === this.activeId;
+    let partner = null;
+    if (this.split && (t.id === this.split.a || t.id === this.split.b)) {
+      partner = this.findTab(t.id === this.split.a ? this.split.b : this.split.a);
+      this.endSplit();
+    }
     this.tabs.splice(i, 1);
     t.dispose();
     if (!this.tabs.length) { this.bw.close(); return; }
     if (wasActive) {
-      const next = this.tabs[Math.min(i, this.tabs.length - 1)];
+      const next = (partner && this.tabs.includes(partner)) ? partner : this.tabs[Math.min(i, this.tabs.length - 1)];
       this.activeId = 0;
       this.activate(next.id);
     }
@@ -310,7 +419,7 @@ class Win {
     if (!mins) return;
     const cutoff = Date.now() - mins * 60000;
     for (const t of this.tabs) {
-      if (t.id !== this.activeId && t.view && t.lastActive < cutoff) t.sleep();
+      if (t.id !== this.activeId && !(this.split && (t.id === this.split.a || t.id === this.split.b)) && t.view && t.lastActive < cutoff) t.sleep();
     }
     this.pushState();
   }
@@ -339,6 +448,7 @@ class Win {
       case 'devtools': if (a && a.wc) a.wc.toggleDevTools(); break;
       case 'print': if (a && a.wc) a.wc.print(); break;
       case 'reader': if (a) a.toggleReader(); break;
+      case 'split': if (this.split) this.endSplit(); else this.startSplit(arg); break;
       case 'newWindow': new Win({}); break;
       case 'newPrivateWindow': new Win({ isPrivate: true }); break;
       default: break;
@@ -355,6 +465,7 @@ class Win {
     // Match the physical R key, so it works on any keyboard layout (Cyrillic, AltGr layouts and so on).
     if (ctrl && alt && !shift && (input.code === 'KeyR' || k === 'r')) return run('reader');
     if (ctrl && !alt && shift && (input.code === 'KeyA' || k === 'a')) return run('tabsearch');
+    if (ctrl && !alt && shift && (input.code === 'KeyE' || k === 'e')) return run('split');
     if (ctrl && !alt) {
       switch (k) {
         case 't': return shift ? run('reopenTab') : run('newTab');
@@ -418,6 +529,7 @@ class Win {
       caption: C.NATIVE_CAPTION_BUTTONS ? 'native' : 'custom', captionW: C.CAPTION_W,
       maximized: this.bw.isMaximized(), fullscreen: this.isFullscreen(),
       activeId: this.activeId,
+      split: this.splitTabs() ? { a: this.split.a, b: this.split.b } : null,
       tabs: this.tabs.map(t => t.info()),
       nav: {
         url: url === NEWTAB ? '' : url,
@@ -439,12 +551,13 @@ class Win {
 
   // ---------- context menu ----------
   showContext(tab, params) {
+    this.onPaneFocus(tab);   // a right-click in the other split page makes it the active one first
     if (tab !== this.active) return;
     const items = ctxmenu.build(tab, params);
     if (!items.length) return;
     const top = (S.settings.data.underlay || this.isFullscreen()) ? 0 : this.stripH();
     this.ctx = { tab, params };
-    this.send('ctx:show', { x: params.x + this.sideW(), y: params.y + top, items });
+    this.send('ctx:show', { x: params.x + (tab.view ? tab.view.getBounds().x : this.sideW()), y: params.y + top, items });
   }
   runContext(id) {
     const c = this.ctx;
@@ -487,7 +600,8 @@ class Win {
         const uiH = this.uiHeight();
         // Page under the toolbar: capture exactly what is behind the glass.
         // Page below the toolbar: capture the top of the page and let the shader mirror it upward.
-        const pw = Math.max(1, w - this.sideW());   // the page may start to the right of the tabs list
+        let pw = Math.max(1, w - this.sideW());   // the page may start to the right of the tabs list
+        if (this.splitTabs()) pw = Math.max(1, a.view ? a.view.getBounds().width : pw);   // split view: only the active page is captured
         let rect, ch, mirror = 0;
         if (set.underlay) { rect = { x: 0, y: 0, width: pw, height: uiH }; ch = uiH; }
         else {
@@ -543,11 +657,14 @@ class Win {
     clearTimeout(this.capTimer); clearTimeout(this.stateTimer); clearTimeout(this.saveTimer);
     for (const r of this.perms.values()) r({ allow: false, remember: false });
     this.perms.clear();
+    this.split = null;
+    try { this.removeDivider(); } catch (e) { /* ignore */ }
     this.tabs.forEach(t => { try { t.dispose(); } catch (e) { /* ignore */ } });
     this.tabs = [];
     S.windows.delete(this);
     S.uiToWin.delete(this.uiId);
     if (this.sideId) S.uiToWin.delete(this.sideId);
+    if (this.dividerId) S.uiToWin.delete(this.dividerId);
     this.autofill.dispose();
   }
 
@@ -564,4 +681,4 @@ class Win {
   }
 }
 
-module.exports = { Win };
+module.exports = { Win, splitLayout, ratioFromX };

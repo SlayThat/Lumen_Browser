@@ -28,8 +28,8 @@
     } else letter();
     return box;
   }
-  function row(t, active) {
-    const r = el('div', 'vt' + (t.sleeping ? ' sleeping' : '') + (t.audible ? ' audible' : '') + (t.pinned ? ' pinned' : ''), { role: 'tab', tabindex: '0', 'aria-selected': String(t.id === active), title: t.title });
+  function row(t, active, split) {
+    const r = el('div', 'vt' + (split && (t.id === split.a || t.id === split.b) ? ' insplit' : '') + (t.sleeping ? ' sleeping' : '') + (t.audible ? ' audible' : '') + (t.pinned ? ' pinned' : ''), { role: 'tab', tabindex: '0', 'aria-selected': String(t.id === active), title: t.title });
     r.dataset.id = String(t.id);
     r.append(fav(t), el('span', 'vtt', { text: t.title }), el('span', 'vi pin', { html: window.icon('star', 13) }), el('span', 'vi snd', { html: window.icon('sound', 14) }));
     const x = el('button', 'vx', { type: 'button', 'aria-label': 'Close tab', tabindex: '-1', html: window.icon('close', 14) });
@@ -50,7 +50,7 @@
     lastKey = key;
     const keepScroll = list.scrollTop;
     list.textContent = '';
-    s.tabs.forEach((t) => list.append(row(t, s.activeId)));
+    s.tabs.forEach((t) => list.append(row(t, s.activeId, s.split)));
     list.scrollTop = keepScroll;
     const a = list.querySelector('[aria-selected="true"]');
     if (a && a.scrollIntoView) a.scrollIntoView({ block: 'nearest' });
