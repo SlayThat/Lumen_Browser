@@ -5,6 +5,11 @@
 //
 // feature: { chip, title, text, steps?: [..], art?: 'newtab' | 'whatsnew' | 'downloads' | 'menu' | 'rows', rows?: [[label, state], ..], color: 1-4 }
 const NOTES = [
+  { version: '0.13.0', features: [
+    { chip: 'Split view', title: 'Two pages, side by side', color: 1, art: 'rows', rows: [['Open', 'Ctrl+Shift+E'], ['Resize', 'Drag the glass handle'], ['Reset', 'Double-click the handle']],
+      text: 'Read one page while you work in another. Split view shows two tabs next to each other in the same window, with a glass handle between them that you can drag to give one page more room. Click in a page to work in it: the address bar, zoom and find follow the page you clicked.',
+      steps: ['Press Ctrl+Shift+E, or choose Split view in the menu. Lumen puts your last used tab beside this one.', 'To pick the second page yourself, right-click a tab and choose Open beside current tab.', 'Press Ctrl+Shift+E again, or choose Close split view, to go back to one page. Tabs in a split have a small line under them.'] },
+  ] },
   { version: '0.12.0', features: [
     { chip: 'Liquid Glass motion', title: 'Menus that grow out of their button', color: 1, art: 'rows', rows: [['Menus and panels', 'Grow from the button'], ['Menu items', 'Fade in one by one'], ['Closing', 'Quick and quiet']],
       text: 'Menus and panels no longer just appear. They now grow out of the button you pressed with a soft spring, and their items fade in one after another. Closing is quick so it never gets in your way. It follows the Liquid glass animations switch in Settings and stays off if your system asks for reduced motion.',

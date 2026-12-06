@@ -6,7 +6,8 @@ module.exports = {
 
   // Height in CSS px of the glass area (tab row + toolbar row). Pages extend under it.
   STRIP_H: 92,
-  SIDE_W: 232,                  // width of the vertical tabs list
+  SIDE_W: 232,                    // width of the vertical tabs list
+  SPLIT_GAP: 10,                  // gap between the two pages in split view
   BAR_H: 34,                    // extra height when the bookmarks bar is shown
 
   // false: frameless window with Lumen's own round window buttons on the left.

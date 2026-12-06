@@ -76,9 +76,12 @@ function register() {
   });
   on('tab:reload', (w, id) => { const t = isInt(id) && w.findTab(id); if (t) { t.ensureAwake(); t.reload(false); } });
   on('cmd', (w, name, arg) => {
-    const allowed = ['newTab', 'closeTab', 'reopenTab', 'reload', 'stop', 'back', 'forward', 'home', 'zoom', 'fullscreen', 'devtools', 'print', 'newWindow', 'newPrivateWindow', 'bookmark', 'reader', 'tabsearch'];
-    if (isStr(name, 32) && allowed.includes(name)) w.command(name, arg === 'in' || arg === 'out' || arg === 'reset' ? arg : (isBool(arg) ? arg : undefined));
+    const allowed = ['newTab', 'closeTab', 'reopenTab', 'reload', 'stop', 'back', 'forward', 'home', 'zoom', 'fullscreen', 'devtools', 'print', 'newWindow', 'newPrivateWindow', 'bookmark', 'reader', 'tabsearch', 'split'];
+    if (isStr(name, 32) && allowed.includes(name)) w.command(name, arg === 'in' || arg === 'out' || arg === 'reset' ? arg : (isBool(arg) || (name === 'split' && isInt(arg)) ? arg : undefined));
   });
+
+  on('split:drag', (w, x) => { if (typeof x === 'number' && Number.isFinite(x)) w.splitDrag(x); });
+  on('split:reset', (w) => w.splitReset());
 
   // ---- navigation ----
   on('navTo', (w, text) => { const a = w.active; if (a && isStr(text, 2048)) { a.navigate(text); if (a.wc) a.wc.focus(); } });
