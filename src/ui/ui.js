@@ -290,6 +290,7 @@
         { label: t.muted ? 'Unmute tab' : 'Mute tab', run: () => L.send('tab:mute', { id: t.id, muted: !t.muted }) },
         { label: 'Copy tab address', enabled: !!t.url && !/^lumen:/.test(t.url), run: () => L.send('clipboard:copy', t.url) },
         { label: t.pinned ? 'Unpin tab' : 'Pin tab', run: () => L.send('tab:pin', { id: t.id, pinned: !t.pinned }) },
+        { label: S.split ? 'Close split view' : (t.id === S.activeId ? 'Split view' : 'Open beside current tab'), run: () => L.send('cmd', 'split', (S.split || t.id === S.activeId) ? undefined : t.id) },
         { sep: true },
         { label: 'Close tab', run: () => L.send('tab:close', t.id) },
         { label: 'Close tabs to the right', enabled: S.tabs.findIndex(x => x.id === t.id) < S.tabs.length - 1, run: () => L.send('tab:closeRight', t.id) },
@@ -315,6 +316,7 @@
     el.tabIndex = sel ? 0 : -1;
     el.classList.toggle('sleeping', !!t.sleeping);
     el.classList.toggle('pinned', !!t.pinned);
+    el.classList.toggle('insplit', !!(S.split && (t.id === S.split.a || t.id === S.split.b)));
     if (sel && !motionOn) el.dataset.glass = '0.45'; else delete el.dataset.glass;
     el.title = (t.sleeping ? 'Sleeping: ' : '') + t.title;
     el.querySelector('.ttitle').textContent = t.title;
@@ -651,6 +653,7 @@
       { sep: true },
       { label: 'Find in page', key: 'Ctrl+F', run: () => openFind() },
       { label: 'Search tabs', key: 'Ctrl+Shift+A', run: () => openTabSearch() },
+      { label: S.split ? 'Close split view' : 'Split view', key: 'Ctrl+Shift+E', run: () => L.send('cmd', 'split') },
       { zoom: true },
       { label: 'Reader view', key: 'Ctrl+Alt+R', run: () => L.send('cmd', 'reader') },
       { label: 'Print…', key: 'Ctrl+P', run: () => L.send('cmd', 'print') },

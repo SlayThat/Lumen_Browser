@@ -15,6 +15,7 @@ body{font:13px/1.35 var(--font);color:var(--fg);user-select:none;-webkit-user-se
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:default}
 #side{height:100%;display:flex;flex-direction:column;padding:6px 8px 8px;gap:6px;border-right:1px solid var(--edge)}
 #list{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:2px;scrollbar-width:thin}
+.vt.insplit::before{content:'';position:absolute;left:3px;top:9px;bottom:9px;width:2px;border-radius:1px;background:var(--accent);opacity:.8}
 .vt{position:relative;display:flex;align-items:center;gap:9px;height:34px;flex:none;padding:0 6px 0 10px;border-radius:10px;width:100%;text-align:left}
 .vt:hover{background:var(--hover)}
 .vt[aria-selected="true"]{background:var(--press);font-weight:600}
