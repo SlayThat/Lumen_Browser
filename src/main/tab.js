@@ -28,6 +28,7 @@ class Tab {
     this.errorFor = '';
     this.readerFor = '';
     this.pinned = !!opts.pinned;
+    this.group = null;                // tab group id, see groups.js
     this.upgrade = null;
     this.pwItems = [];
     this.pwAsk = null;
@@ -86,6 +87,8 @@ class Tab {
       this.favicon = (favicons || []).find(f => /^(https?:|data:image\/)/i.test(f)) || '';
       changed();
     });
+    wc.ipc.on('tb:scroll', (e, d) => { if (e.senderFrame === wc.mainFrame && d && typeof d === 'object') win.onPageScroll(this, +d.y, +d.dy); });
+    wc.on('did-start-navigation', (d) => { if (d && d.isMainFrame && !d.isSameDocument && win.tbHidden) win.setToolbarHidden(false); });
     wc.on('did-start-loading', () => { this.loading = true; changed(); });
     wc.on('did-stop-loading', () => { this.loading = false; changed(); win.captureSoon(); });
     wc.on('media-started-playing', () => { this.audible = true; changed(); });
@@ -334,7 +337,7 @@ class Tab {
   info() {
     let title = this.title;
     if (!title) title = this.url === NEWTAB ? 'New Tab' : (hostOf(this.url) || this.url || 'New Tab');
-    return { id: this.id, title, url: this.url, favicon: this.favicon, loading: this.loading, sleeping: this.sleeping, audible: this.audible, muted: this.muted, pinned: this.pinned };
+    return { id: this.id, title, url: this.url, favicon: this.favicon, loading: this.loading, sleeping: this.sleeping, audible: this.audible, muted: this.muted, pinned: this.pinned, group: this.group || null };
   }
 }
 

@@ -5,6 +5,17 @@
 //
 // feature: { chip, title, text, steps?: [..], art?: 'newtab' | 'whatsnew' | 'downloads' | 'menu' | 'rows', rows?: [[label, state], ..], color: 1-4 }
 const NOTES = [
+  { version: '0.14.0', features: [
+    { chip: 'Tab groups', title: 'Keep your tabs tidy', color: 1, art: 'rows', rows: [['Name and colour', 'Right-click a tab'], ['Collapse', 'Click the group label'], ['Restored', 'Groups come back after a restart']],
+      text: 'Put related tabs into a group with its own name and colour. Click the label to fold the whole group away and click it again to open it. Groups are kept when you close and reopen Lumen.',
+      steps: ['Right-click a tab and choose Add to new group.', 'Type a name and pick a colour in the box that opens.', 'Right-click a tab and choose Add to group to put more tabs in.'] },
+    { chip: 'Screenshot', title: 'Capture any part of a page', color: 2, art: 'rows', rows: [['Start', 'Ctrl+Shift+S'], ['Choose', 'Drag over the page'], ['Then', 'Copy or save as an image']],
+      text: 'Drag a box over the part of the page you want, then copy it to the clipboard or save it as a picture. You can also copy the whole visible page in one click.',
+      steps: ['Press Ctrl+Shift+S, or choose Screenshot in the menu.', 'Drag over the area you want.', 'Choose Copy or Save, or press Enter to copy. Esc cancels.'] },
+    { chip: 'Collapsing toolbar', title: 'More room for the page', color: 3, art: 'rows', rows: [['Scroll down', 'Toolbar tucks away'], ['Scroll up', 'It comes back'], ['Setting', 'Off until you turn it on']],
+      text: 'Turn this on and the toolbar slides away while you read down a page, then returns as soon as you scroll up, open a page, switch tabs or press Ctrl+L. A small arrow next to your tabs shows it again too.',
+      steps: ['Open Settings and switch on Collapse toolbar while scrolling.', 'Scroll down a long page to see it tuck away.', 'Scroll up a little, or click the arrow next to your tabs, to bring it back.'] },
+  ] },
   { version: '0.13.0', features: [
     { chip: 'Split view', title: 'Two pages, side by side', color: 1, art: 'rows', rows: [['Open', 'Ctrl+Shift+E'], ['Resize', 'Drag the glass handle'], ['Reset', 'Double-click the handle']],
       text: 'Read one page while you work in another. Split view shows two tabs next to each other in the same window, with a glass handle between them that you can drag to give one page more room. Click in a page to work in it: the address bar, zoom and find follow the page you clicked.',

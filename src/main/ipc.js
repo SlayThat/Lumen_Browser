@@ -33,6 +33,7 @@ const SETTINGS = {
   passwords: isBool,
   verticalTabs: isBool,
   glassMotion: isBool,
+  collapseToolbar: isBool,
   bookmarksBar: isBool,
   extensions: isBool
 };
@@ -66,6 +67,11 @@ function register() {
   on('tab:close', (w, id) => { if (isInt(id)) w.closeTab(id); });
   on('tab:activate', (w, id) => { if (isInt(id)) w.activate(id); });
   on('tab:move', (w, o) => { if (o && isInt(o.id) && isInt(o.index)) w.moveTab(o.id, o.index); });
+  on('group:set', (w, o) => { if (o && isInt(o.id) && (o.gid === 'new' || o.gid === null || isInt(o.gid))) w.groupTab(o.id, o.gid); });
+  on('group:edit', (w, o) => { if (o && isInt(o.gid)) w.editGroup(o.gid, { name: o.name, color: o.color }); });
+  on('group:toggle', (w, gid) => { if (isInt(gid)) w.toggleGroup(gid); });
+  on('group:ungroup', (w, gid) => { if (isInt(gid)) w.ungroup(gid); });
+  on('group:close', (w, gid) => { if (isInt(gid)) w.closeGroup(gid); });
   on('tab:pin', (w, o) => { if (o && isInt(o.id) && isBool(o.pinned)) w.pinTab(o.id, o.pinned); });
   on('tab:duplicate', (w, id) => { const t = isInt(id) && w.findTab(id); if (t) w.newTab(t.url, { opener: t }); });
   on('tab:closeOthers', (w, id) => { if (!isInt(id)) return; w.tabs.filter(t => t.id !== id && !t.pinned).forEach(t => w.closeTab(t.id)); });
@@ -76,10 +82,14 @@ function register() {
   });
   on('tab:reload', (w, id) => { const t = isInt(id) && w.findTab(id); if (t) { t.ensureAwake(); t.reload(false); } });
   on('cmd', (w, name, arg) => {
-    const allowed = ['newTab', 'closeTab', 'reopenTab', 'reload', 'stop', 'back', 'forward', 'home', 'zoom', 'fullscreen', 'devtools', 'print', 'newWindow', 'newPrivateWindow', 'bookmark', 'reader', 'tabsearch', 'split'];
+    const allowed = ['newTab', 'closeTab', 'reopenTab', 'reload', 'stop', 'back', 'forward', 'home', 'zoom', 'fullscreen', 'devtools', 'print', 'newWindow', 'newPrivateWindow', 'bookmark', 'reader', 'tabsearch', 'split', 'showToolbar', 'screenshot'];
     if (isStr(name, 32) && allowed.includes(name)) w.command(name, arg === 'in' || arg === 'out' || arg === 'reset' ? arg : (isBool(arg) || (name === 'split' && isInt(arg)) ? arg : undefined));
   });
 
+  on('shot:take', (w, o) => {
+    const n = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 40000;
+    if (o && n(o.x) && n(o.y) && n(o.w) && n(o.h) && (o.mode === 'copy' || o.mode === 'save')) w.takeShot({ x: o.x, y: o.y, w: o.w, h: o.h, mode: o.mode });
+  });
   on('split:drag', (w, x) => { if (typeof x === 'number' && Number.isFinite(x)) w.splitDrag(x); });
   on('split:reset', (w) => w.splitReset());
 

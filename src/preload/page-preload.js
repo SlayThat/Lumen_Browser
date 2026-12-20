@@ -58,6 +58,23 @@ const { ipcRenderer, webFrame } = require('electron');
     setTimeout(() => report(t.form || document), 0);
   }, true);
 
+  // Scroll direction for the collapsing toolbar (top page only; the main process decides what to do with it).
+  if (window === window.top) {
+    let lastY = 0, pend = false, accum = 0, sentAt = 0;
+    window.addEventListener('scroll', () => {
+      if (pend) return;
+      pend = true;
+      requestAnimationFrame(() => {
+        pend = false;
+        const el = document.scrollingElement;
+        const y = el ? el.scrollTop : (window.scrollY || 0);
+        accum += y - lastY; lastY = y;
+        const now = Date.now();
+        if (accum !== 0 && now - sentAt > 90) { ipcRenderer.send('tb:scroll', { y, dy: accum }); accum = 0; sentAt = now; }
+      });
+    }, { passive: true });
+  }
+
   // Tell the main process whether a login form is on screen, so the toolbar can offer saved logins.
   let had = null, timer = null;
   function scan() {

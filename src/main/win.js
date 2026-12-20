@@ -1,6 +1,9 @@
 'use strict';
 const path = require('path');
-const { BrowserWindow, WebContentsView, nativeTheme, shell } = require('electron');
+const groups = require('./groups');
+const shot = require('./shot');
+const fs = require('fs');
+const { app, BrowserWindow, WebContentsView, nativeTheme, shell, clipboard, dialog } = require('electron');
 const S = require('./state');
 const C = require('./config');
 const { Tab, NEWTAB } = require('./tab');
@@ -28,6 +31,8 @@ function ratioFromX(relX, avail, gap) {
 class Win {
   constructor(opts = {}) {
     this.id = nextWinId++;
+    this.groups = new Map();
+    this.nextGroup = 1;
     this.isPrivate = !!opts.isPrivate;
     this.partition = this.isPrivate ? 'lumen-private-' + this.id : 'persist:lumen';
     prepare(this.partition, { isPrivate: this.isPrivate });
@@ -113,7 +118,11 @@ class Win {
     const urls = (opts.tabs && opts.tabs.length) ? opts.tabs : [{ url: opts.url || NEWTAB }];
     const wanted = Math.max(opts.active || 0, 0);
     // Restored tabs start asleep (no page loaded) except the one that will be shown.
-    urls.forEach((t, i) => this.newTab(t.url, { background: true, title: t.title, noFocus: true, pinned: !!t.pinned, sleeping: !!opts.tabs && i !== wanted }));
+    for (const g of groups.sanitizeGroups(opts.groups)) { this.groups.set(g.id, g); this.nextGroup = Math.max(this.nextGroup, g.id + 1); }
+    urls.forEach((t, i) => {
+      const nt = this.newTab(t.url, { background: true, title: t.title, noFocus: true, pinned: !!t.pinned, sleeping: !!opts.tabs && i !== wanted });
+      if (nt && Number.isInteger(t.group) && this.groups.has(t.group) && !nt.pinned) nt.group = t.group;
+    });
     const idx = Math.min(wanted, this.tabs.length - 1);
     this.activate(this.tabs[idx].id, { focus: false });
     this.layout();
@@ -136,7 +145,28 @@ class Win {
 
   // ---------- layout ----------
   isFullscreen() { return this.bw.isFullScreen() || this.htmlFs; }
-  stripH() { return C.STRIP_H + (S.settings.data.bookmarksBar ? C.BAR_H : 0); }
+  stripH() {
+    if (this.tbHidden && S.settings.data.collapseToolbar) return C.STRIP_COLLAPSED;
+    return C.STRIP_H + (S.settings.data.bookmarksBar ? C.BAR_H : 0);
+  }
+  // Collapsing toolbar: scrolling down a page hides the toolbar row, scrolling up (or anything that needs it) brings it back.
+  setToolbarHidden(v) {
+    v = !!v && !!S.settings.data.collapseToolbar && !this.isFullscreen() && !this.closed && this.uiMode !== 'full' && this.uiMode !== 'extra';
+    if (v === !!this.tbHidden) return;
+    this.tbHidden = v;
+    this.tbStamp = Date.now();
+    this.tbDown = 0; this.tbUp = 0;
+    this.layout();
+    this.tabs.forEach(t => t.applyInset());
+    this.lastHash = null;
+    this.captureSoon();
+  }
+  onPageScroll(tab, y, dy) {
+    if (tab !== this.active || !S.settings.data.collapseToolbar || !Number.isFinite(y) || !Number.isFinite(dy)) return;
+    if (Date.now() - (this.tbStamp || 0) < 500) return;     // the page just moved under us; ignore the echo
+    if (dy > 0) { this.tbUp = 0; this.tbDown = (this.tbDown || 0) + dy; if (this.tbDown > 60 && y > 160) this.setToolbarHidden(true); }
+    else if (dy < 0) { this.tbDown = 0; this.tbUp = (this.tbUp || 0) - dy; if (this.tbUp > 24 || y <= 40) this.setToolbarHidden(false); }
+  }
   inset() { return (S.settings.data.underlay && !this.isFullscreen()) ? this.stripH() : 0; }
   uiHeight() {
     const [, h] = this.bw.getContentSize();
@@ -345,6 +375,8 @@ class Win {
   activate(id, opts = {}) {
     const t = this.findTab(id);
     if (!t) return;
+    if (this.tbHidden) this.setToolbarHidden(false);
+    if (t.group && this.groups.has(t.group) && this.groups.get(t.group).collapsed) this.groups.get(t.group).collapsed = false;
     if (this.split && id !== this.split.a && id !== this.split.b) this.endSplit();
     const prev = this.active;
     if (prev && prev !== t) {
@@ -387,6 +419,7 @@ class Win {
     }
     this.tabs.splice(i, 1);
     t.dispose();
+    this.pruneGroups();
     if (!this.tabs.length) { this.bw.close(); return; }
     if (wasActive) {
       const next = (partner && this.tabs.includes(partner)) ? partner : this.tabs[Math.min(i, this.tabs.length - 1)];
@@ -397,6 +430,75 @@ class Win {
     this.scheduleSave();
   }
 
+  // ---------- screenshot ----------
+  async takeShot(o) {
+    const pages = (this.splitTabs() || [this.active]).filter(t => t && t.view && t.wc && !t.wc.isDestroyed());
+    const view = shot.pickView(pages.map(t => ({ t, bounds: t.view.getBounds() })), o) || (this.active && this.active.view ? { t: this.active, bounds: this.active.view.getBounds() } : null);
+    const r = view && shot.clipToView(view.bounds, o);
+    if (!r) { this.toast('Select an area of the page'); return; }
+    let img;
+    try { img = await view.t.wc.capturePage(r); } catch (e) { img = null; }
+    if (!img || img.isEmpty()) { this.toast('Could not take the screenshot'); return; }
+    if (o.mode === 'copy') { clipboard.writeImage(img); this.toast('Screenshot copied'); return; }
+    const res = await dialog.showSaveDialog(this.bw, { title: 'Save screenshot', defaultPath: path.join(app.getPath('pictures'), shot.fileName(new Date())), filters: [{ name: 'PNG image', extensions: ['png'] }] });
+    if (res.canceled || !res.filePath) return;
+    try { await fs.promises.writeFile(res.filePath, img.toPNG()); this.toast('Screenshot saved'); } catch (e) { this.toast('Could not save the screenshot'); }
+  }
+
+  // ---------- tab groups ----------
+  groupTab(id, gid) {
+    const t = this.findTab(id);
+    if (!t || t.pinned) return;
+    if (gid === 'new') {
+      if (this.groups.size >= groups.MAX_GROUPS) return;
+      const g = { id: this.nextGroup++, name: '', color: groups.COLORS[(this.groups.size) % groups.COLORS.length], collapsed: false };
+      this.groups.set(g.id, g);
+      gid = g.id;
+    }
+    if (gid != null && !this.groups.has(gid)) return;
+    t.group = gid == null ? null : gid;
+    if (gid != null) {   // the tab moves next to the group's other tabs
+      const rest = this.tabs.filter(x => x !== t);
+      const last = rest.filter(x => x.group === gid).pop();
+      if (last) { rest.splice(rest.indexOf(last) + 1, 0, t); this.tabs = rest; }
+    }
+    this.tabs = groups.normalizeOrder(this.tabs);
+    this.pruneGroups();
+    this.pushState();
+    this.scheduleSave();
+  }
+  editGroup(gid, o) {
+    const g = this.groups.get(gid);
+    if (!g || !o || typeof o !== 'object') return;
+    if (typeof o.name === 'string') g.name = groups.cleanName(o.name);
+    if (typeof o.color === 'string') g.color = groups.cleanColor(o.color);
+    this.pushState();
+    this.scheduleSave();
+  }
+  toggleGroup(gid, collapsed) {
+    const g = this.groups.get(gid);
+    if (!g) return;
+    g.collapsed = typeof collapsed === 'boolean' ? collapsed : !g.collapsed;
+    const act = this.active;
+    if (g.collapsed && act && act.group === gid) {   // the page you are on is never hidden: move to a tab outside the group
+      const other = this.tabs.find(x => x.group !== gid);
+      if (other) this.activate(other.id); else g.collapsed = false;
+    }
+    this.pushState();
+    this.scheduleSave();
+  }
+  ungroup(gid) {
+    this.tabs.forEach(t => { if (t.group === gid) t.group = null; });
+    this.pruneGroups();
+    this.pushState();
+    this.scheduleSave();
+  }
+  closeGroup(gid) { this.tabs.filter(t => t.group === gid).map(t => t.id).forEach(id => this.closeTab(id)); }
+  pruneGroups() {
+    const used = new Set(this.tabs.map(t => t.group).filter(Boolean));
+    for (const id of Array.from(this.groups.keys())) if (!used.has(id)) this.groups.delete(id);
+  }
+
   moveTab(id, index) {
     const i = this.tabs.findIndex(t => t.id === id);
     if (i < 0 || !Number.isInteger(index)) return;
@@ -404,6 +506,15 @@ class Win {
     const pc = this.pinnedCount();                       // other tabs only: t is out of the list
     const lo = t.pinned ? 0 : pc, hi = t.pinned ? pc : this.tabs.length;
     this.tabs.splice(Math.max(lo, Math.min(index, hi)), 0, t);
+    if (t.group) {   // dropped between two tabs of another group: join it; dropped outside its own group: leave it
+      const n = this.tabs[this.tabs.indexOf(t) - 1], m = this.tabs[this.tabs.indexOf(t) + 1];
+      const g = (n && m && n.group && n.group === m.group) ? n.group : ((n && n.group === t.group) || (m && m.group === t.group) ? t.group : null);
+      t.group = g;
+    } else {
+      const n = this.tabs[this.tabs.indexOf(t) - 1], m = this.tabs[this.tabs.indexOf(t) + 1];
+      if (n && m && n.group && n.group === m.group) t.group = n.group;
+    }
+    this.tabs = groups.normalizeOrder(this.tabs);
     this.pushState();
     this.scheduleSave();
   }
@@ -433,8 +544,10 @@ class Win {
       case 'reopenTab': { const c = this.closedTabs.pop(); if (c) this.newTab(c.url, { title: c.title }); break; }
       case 'cycleTab': this.cycleTab(arg); break;
       case 'gotoTab': { const t = arg >= 9 ? this.tabs[this.tabs.length - 1] : this.tabs[arg - 1]; if (t) this.activate(t.id); break; }
-      case 'focusAddress': this.ui.webContents.focus(); this.send('cmd', { name: 'focusAddress' }); break;
+      case 'showToolbar': this.setToolbarHidden(false); break;
+      case 'focusAddress': if (this.tbHidden) this.setToolbarHidden(false); this.ui.webContents.focus(); this.send('cmd', { name: 'focusAddress' }); break;
       case 'find': this.ui.webContents.focus(); this.send('cmd', { name: 'find' }); break;
+      case 'screenshot': if (!this.isFullscreen() && a) { this.ui.webContents.focus(); this.send('cmd', { name: 'screenshot' }); } break;
       case 'tabsearch': this.ui.webContents.focus(); this.send('cmd', { name: 'tabsearch' }); break;
       case 'panel': this.ui.webContents.focus(); this.send('cmd', { name: 'panel', arg }); break;
       case 'bookmark': if (a && /^https?:/i.test(a.url)) { const on = S.toggleBookmark(a.url, a.title); this.toast(on ? 'Bookmarked' : 'Bookmark removed'); this.pushState(); } break;
@@ -465,6 +578,7 @@ class Win {
     // Match the physical R key, so it works on any keyboard layout (Cyrillic, AltGr layouts and so on).
     if (ctrl && alt && !shift && (input.code === 'KeyR' || k === 'r')) return run('reader');
     if (ctrl && !alt && shift && (input.code === 'KeyA' || k === 'a')) return run('tabsearch');
+    if (ctrl && !alt && shift && (input.code === 'KeyS' || k === 's')) return run('screenshot');
     if (ctrl && !alt && shift && (input.code === 'KeyE' || k === 'e')) return run('split');
     if (ctrl && !alt) {
       switch (k) {
@@ -529,6 +643,7 @@ class Win {
       caption: C.NATIVE_CAPTION_BUTTONS ? 'native' : 'custom', captionW: C.CAPTION_W,
       maximized: this.bw.isMaximized(), fullscreen: this.isFullscreen(),
       activeId: this.activeId,
+      groups: Array.from(this.groups.values()),
       split: this.splitTabs() ? { a: this.split.a, b: this.split.b } : null,
       tabs: this.tabs.map(t => t.info()),
       nav: {
@@ -539,7 +654,7 @@ class Win {
         bookmarkable: /^https?:/i.test(url),
         zoom: f
       },
-      stripH: this.stripH(), barRev: S.barRev, barOn: !!S.settings.data.bookmarksBar,
+      tbHidden: !!(this.tbHidden && S.settings.data.collapseToolbar), stripH: this.stripH(), barRev: S.barRev, barOn: !!S.settings.data.bookmarksBar,
       size: this.bw.getContentSize()
     };
   }
@@ -638,7 +753,11 @@ class Win {
     const tabs = this.tabs.filter(t => /^(https?|file|lumen):/i.test(t.url));
     const act = this.active;
     const idx = Math.max(0, tabs.indexOf(act));
-    return { tabs: tabs.map(t => ({ url: t.url, title: t.title, pinned: !!t.pinned })), active: idx };
+    const used = new Set(tabs.map(t => t.group).filter(Boolean));
+    return {
+      tabs: tabs.map(t => ({ url: t.url, title: t.title, pinned: !!t.pinned, group: t.group || null })), active: idx,
+      groups: Array.from(this.groups.values()).filter(g => used.has(g.id))
+    };
   }
   scheduleSave() {
     if (this.isPrivate) return;
@@ -674,7 +793,8 @@ class Win {
     for (const w of S.windows) {
       if (w.closed) continue;
       w.send('settings', S.view());
-      if (key === 'underlay' || key === 'bookmarksBar' || key === 'verticalTabs') { w.layout(); w.tabs.forEach(t => t.applyInset()); w.lastHash = null; w.captureSoon(); }
+      if (key === 'collapseToolbar' && !S.settings.data.collapseToolbar) w.tbHidden = false;
+      if (key === 'underlay' || key === 'bookmarksBar' || key === 'verticalTabs' || key === 'collapseToolbar') { w.layout(); w.tabs.forEach(t => t.applyInset()); w.lastHash = null; w.captureSoon(); }
       if (key === 'glassMode') { w.lastHash = null; w.captureSoon(); }
       if (key === 'theme') w.updateAppearance();
     }
