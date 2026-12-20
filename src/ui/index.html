@@ -18,6 +18,7 @@
     <div id="tabstrip" data-glass="0.85">
       <div id="tabpill" data-glass="0.45" hidden></div>
       <div id="tabs" role="tablist" aria-label="Open tabs"></div>
+      <button id="tbshow" class="ib" type="button" aria-label="Show toolbar" title="Show toolbar"></button>
       <button id="newtab" class="ib" type="button" aria-label="New tab" title="New tab (Ctrl+T)"></button>
     </div>
     <div id="capspace"></div>
@@ -85,6 +86,18 @@
 <div id="tabpop" class="pop" data-glass="0.9" hidden role="dialog" aria-label="Search tabs">
   <input id="tabq" type="text" spellcheck="false" autocomplete="off" placeholder="Search open tabs" aria-label="Search open tabs">
   <div id="tablist" role="listbox" aria-label="Open tabs"></div>
+</div>
+
+<div id="shot" hidden>
+  <div id="shotbar" data-glass="0.9"><span>Drag to choose an area</span><button id="shotpage" class="btn sm" type="button">Copy visible page</button><button id="shotx" class="btn sm" type="button">Cancel</button></div>
+  <div id="shotsel" hidden></div>
+  <div id="shotacts" data-glass="0.9" hidden><button id="shotcopy" class="btn sm" type="button">Copy</button><button id="shotsave" class="btn sm" type="button">Save…</button><button id="shotcancel" class="btn sm" type="button">Cancel</button></div>
+</div>
+
+<div id="gpop" class="pop" data-glass="0.9" hidden role="dialog" aria-label="Edit tab group">
+  <input id="gname" type="text" maxlength="40" spellcheck="false" autocomplete="off" placeholder="Group name" aria-label="Group name">
+  <div id="gcolors" role="radiogroup" aria-label="Group colour"></div>
+  <div id="gacts"><button id="gungroup" class="btn sm" type="button">Ungroup</button><button id="gclose" class="btn sm" type="button">Close group</button></div>
 </div>
 
 <div id="dlpop" class="pop" data-glass="0.9" hidden role="dialog" aria-label="Downloads">

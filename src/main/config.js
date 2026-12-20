@@ -7,6 +7,7 @@ module.exports = {
   // Height in CSS px of the glass area (tab row + toolbar row). Pages extend under it.
   STRIP_H: 92,
   SIDE_W: 232,                    // width of the vertical tabs list
+  STRIP_COLLAPSED: 48,            // top strip height while the toolbar is collapsed
   SPLIT_GAP: 10,                  // gap between the two pages in split view
   BAR_H: 34,                    // extra height when the bookmarks bar is shown
 
@@ -38,6 +39,7 @@ module.exports = {
     restoreSession: true,
     adblock: true,              // block third-party ad and tracker hosts
     passwords: true,            // offer to save logins (encrypted with the system keychain)
+    collapseToolbar: false,     // hide the toolbar row while scrolling down a page
     glassMotion: true,          // liquid glass animations (sliding tab pill, pointer glow, press ripple)
     verticalTabs: false,        // tabs in a side list instead of the top row
     safeBrowsing: true,         // warn about known phishing sites (list checked on this PC)

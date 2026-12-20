@@ -226,12 +226,12 @@
   let lastLayout = '';
   function requestLayout() {
     requestAnimationFrame(() => {
-      const modal = ['menu', 'ctx', 'navmenu', 'sheet'].some(id => !$(id).hidden);
+      const modal = ['menu', 'ctx', 'navmenu', 'sheet', 'shot'].some(id => !$(id).hidden);
       let mode = 'strip', extra = 0;
       if (modal) mode = 'full';
       else {
         let bottom = STRIP;
-        for (const id of ['findbar', 'suggest', 'perm', 'perf', 'toast', 'dlpop', 'pwpop', 'tabpop']) {
+        for (const id of ['findbar', 'suggest', 'perm', 'perf', 'toast', 'dlpop', 'pwpop', 'tabpop', 'gpop']) {
           const e = $(id);
           if (!e.hidden) bottom = Math.max(bottom, e.offsetTop + e.offsetHeight + 18);
         }
@@ -290,6 +290,7 @@
         { label: t.muted ? 'Unmute tab' : 'Mute tab', run: () => L.send('tab:mute', { id: t.id, muted: !t.muted }) },
         { label: 'Copy tab address', enabled: !!t.url && !/^lumen:/.test(t.url), run: () => L.send('clipboard:copy', t.url) },
         { label: t.pinned ? 'Unpin tab' : 'Pin tab', run: () => L.send('tab:pin', { id: t.id, pinned: !t.pinned }) },
+        ...groupMenu(t),
         { label: S.split ? 'Close split view' : (t.id === S.activeId ? 'Split view' : 'Open beside current tab'), run: () => L.send('cmd', 'split', (S.split || t.id === S.activeId) ? undefined : t.id) },
         { sep: true },
         { label: 'Close tab', run: () => L.send('tab:close', t.id) },
@@ -310,6 +311,104 @@
     attachDrag(el, t.id);
     return el;
   }
+  function groupMenu(t) {
+    if (t.pinned) return [];
+    const items = [{ label: 'Add to new group', run: () => { L.send('group:set', { id: t.id, gid: 'new' }); setTimeout(() => { const g = (S.groups || []).slice(-1)[0]; const c = tabsEl.querySelector('.tab[data-id="' + t.id + '"] .tgc'); if (g && c) openGroupPop(g, c); }, 200); } }];
+    for (const g of (S.groups || [])) if (g.id !== t.group) items.push({ label: 'Add to group: ' + (g.name || g.color), run: () => L.send('group:set', { id: t.id, gid: g.id }) });
+    if (t.group) items.push({ label: 'Remove from group', run: () => L.send('group:set', { id: t.id, gid: null }) });
+    return items;
+  }
+  // Screenshot: drag a rectangle over the page, then copy or save it. The page is captured by the main process, so none of this overlay is in the picture.
+  const shotEl = $('shot'), shotSel = $('shotsel'), shotActs = $('shotacts');
+  let shotDrag = null, shotRect = null;
+  function openShot() {
+    closeMenus();
+    shotRect = null; shotDrag = null;
+    shotSel.hidden = true; shotActs.hidden = true; shotEl.classList.remove('has');
+    shotEl.hidden = false;
+    requestLayout(); poke();
+  }
+  function closeShot(focus) {
+    shotEl.hidden = true; shotDrag = null;
+    requestLayout(); poke();
+    if (focus) L.send('focusPage');
+  }
+  function sendShot(mode, r) {
+    const q = r || shotRect;
+    if (!q) return;
+    closeShot(false);
+    L.send('shot:take', { x: q.x, y: q.y, w: q.w, h: q.h, mode });
+  }
+  const rectOf = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
+  shotEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('#shotbar,#shotacts')) return;
+    shotDrag = { x: e.clientX, y: e.clientY }; shotRect = null; shotActs.hidden = true; shotSel.hidden = false;
+    try { shotEl.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    e.preventDefault();
+  });
+  shotEl.addEventListener('pointermove', (e) => {
+    if (!shotDrag) return;
+    const r = rectOf(shotDrag, { x: e.clientX, y: e.clientY });
+    Object.assign(shotSel.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+    shotEl.classList.add('has');
+  });
+  shotEl.addEventListener('pointerup', (e) => {
+    if (!shotDrag) return;
+    const r = rectOf(shotDrag, { x: e.clientX, y: e.clientY });
+    shotDrag = null;
+    if (r.w < 8 || r.h < 8) { shotSel.hidden = true; shotEl.classList.remove('has'); return; }
+    shotRect = r;
+    shotActs.hidden = false;
+    const aw = shotActs.offsetWidth, ah = shotActs.offsetHeight;
+    const below = r.y + r.h + 12 + ah < window.innerHeight;
+    shotActs.style.left = Math.max(8, Math.min(window.innerWidth - aw - 8, r.x + r.w / 2 - aw / 2)) + 'px';
+    shotActs.style.top = (below ? r.y + r.h + 12 : Math.max(8, r.y - ah - 12)) + 'px';
+    poke();
+  });
+  $('shotcopy').addEventListener('click', () => sendShot('copy'));
+  $('shotsave').addEventListener('click', () => sendShot('save'));
+  $('shotcancel').addEventListener('click', () => closeShot(true));
+  $('shotx').addEventListener('click', () => closeShot(true));
+  $('shotpage').addEventListener('click', () => sendShot('copy', { x: 0, y: STRIP, w: window.innerWidth, h: Math.max(1, window.innerHeight - STRIP) }));
+  document.addEventListener('keydown', (e) => {
+    if (shotEl.hidden) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeShot(true); }
+    else if (e.key === 'Enter' && shotRect) { e.preventDefault(); sendShot('copy'); }
+  });
+
+  // The little editor for a group's name and colour.
+  const gpop = $('gpop'), gname = $('gname'), gcolors = $('gcolors');
+  let gcur = null, gtimer = 0;
+  const GCOLORS = ['blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'];
+  GCOLORS.forEach((c) => {
+    const b = h('button', { type: 'button', class: 'gsw', role: 'radio', 'aria-label': c, 'aria-checked': 'false', title: c });
+    b.style.setProperty('--c', 'var(--gc-' + c + ')');
+    b.addEventListener('click', () => { if (!gcur) return; L.send('group:edit', { gid: gcur.id, color: c }); markColor(c); });
+    gcolors.append(b);
+  });
+  function markColor(c) { Array.from(gcolors.children).forEach((b, i) => b.setAttribute('aria-checked', String(GCOLORS[i] === c))); }
+  function openGroupPop(g, anchor) {
+    closeMenus();
+    gcur = g;
+    gname.value = g.name || '';
+    markColor(g.color);
+    const r = anchor.getBoundingClientRect();
+    gpop.style.left = Math.max(8, Math.min(window.innerWidth - 260, r.left)) + 'px';
+    gpop.hidden = false;
+    showPop(gpop);
+    gname.focus(); gname.select();
+  }
+  gname.addEventListener('input', () => {
+    clearTimeout(gtimer);
+    gtimer = setTimeout(() => { if (gcur) L.send('group:edit', { gid: gcur.id, name: gname.value }); }, 150);
+  });
+  gname.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); if (gcur) L.send('group:edit', { gid: gcur.id, name: gname.value }); hidePop(gpop); L.send('focusPage'); }
+  });
+  $('gungroup').addEventListener('click', () => { if (gcur) L.send('group:ungroup', gcur.id); hidePop(gpop); });
+  $('gclose').addEventListener('click', () => { if (gcur) L.send('group:close', gcur.id); hidePop(gpop); });
+  document.addEventListener('pointerdown', (e) => { if (!gpop.hidden && !gpop.contains(e.target) && !(e.target.closest && e.target.closest('.tgc'))) hidePop(gpop); });
+
   function updateTab(el, t) {
     const sel = t.id === S.activeId;
     el.setAttribute('aria-selected', sel ? 'true' : 'false');
@@ -318,6 +417,22 @@
     el.classList.toggle('pinned', !!t.pinned);
     el.classList.toggle('insplit', !!(S.split && (t.id === S.split.a || t.id === S.split.b)));
     if (sel && !motionOn) el.dataset.glass = '0.45'; else delete el.dataset.glass;
+    const g = t.group ? (S.groups || []).find(x => x.id === t.group) : null;
+    const first = !!g && S.tabs.find(x => x.group === g.id) === t;
+    el.classList.toggle('ingroup', !!g);
+    el.classList.toggle('gfirst', first);
+    el.classList.toggle('gcol', first && g.collapsed);
+    el.classList.toggle('ghide', !!g && g.collapsed && !first);
+    if (g) el.style.setProperty('--gc', 'var(--gc-' + g.color + ')'); else el.style.removeProperty('--gc');
+    let chip = el.querySelector('.tgc');
+    if (!chip) {
+      chip = h('span', { class: 'tgc' });
+      el.append(chip, h('span', { class: 'tgb', 'aria-hidden': 'true' }));
+    }
+    chip.textContent = g ? g.name : '';
+    chip.title = g ? (g.name || 'Tab group') + (g.collapsed ? ' (click to expand)' : ' (click to collapse, right-click to edit)') : '';
+    chip.onclick = (e) => { e.stopPropagation(); if (g) L.send('group:toggle', g.id); };
+    chip.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); if (g) openGroupPop(g, chip); };
     el.title = (t.sleeping ? 'Sleeping: ' : '') + t.title;
     el.querySelector('.ttitle').textContent = t.title;
     const snd = el.querySelector('.tsound');
@@ -606,9 +721,10 @@
   });
 
   // buttons
-  [['newtab', 'plus', 18], ['back', 'back'], ['forward', 'forward'], ['reload', 'reload'], ['home', 'home'], ['star', 'star'], ['menubtn', 'menu'],
+  [['newtab', 'plus', 18], ['tbshow', 'chevDown', 16], ['back', 'back'], ['forward', 'forward'], ['reload', 'reload'], ['home', 'home'], ['star', 'star'], ['menubtn', 'menu'],
     ['findprev', 'chevUp', 16], ['findnext', 'chevDown', 16], ['findclose', 'close', 16], ['sheetclose', 'close']].forEach(([id, name, size]) => setIcon($(id), name, size));
   $('newtab').addEventListener('click', () => L.send('cmd', 'newTab'));
+  $('tbshow').addEventListener('click', () => L.send('cmd', 'showToolbar'));
   $('reload').addEventListener('click', () => L.send('cmd', S.nav.loading ? 'stop' : 'reload'));
   $('home').addEventListener('click', () => L.send('cmd', 'home'));
   $('star').addEventListener('click', () => L.send('cmd', 'bookmark'));
@@ -653,6 +769,7 @@
       { sep: true },
       { label: 'Find in page', key: 'Ctrl+F', run: () => openFind() },
       { label: 'Search tabs', key: 'Ctrl+Shift+A', run: () => openTabSearch() },
+      { label: 'Screenshot', key: 'Ctrl+Shift+S', run: () => L.send('cmd', 'screenshot') },
       { label: S.split ? 'Close split view' : 'Split view', key: 'Ctrl+Shift+E', run: () => L.send('cmd', 'split') },
       { zoom: true },
       { label: 'Reader view', key: 'Ctrl+Alt+R', run: () => L.send('cmd', 'reader') },
@@ -1175,6 +1292,7 @@
           h('span', { class: 'srowbtns' }, actionButton('What’s new', () => L.send('tab:new', 'lumen://whatsnew')), actionButton('Check now', () => L.send('app:checkUpdate')))),
         toggle('Show bookmarks bar', null, s.bookmarksBar, 'bookmarksBar'),
         importRow(),
+        toggle('Collapse toolbar while scrolling', 'Hides the toolbar when you scroll down a page and brings it back when you scroll up. The small button next to your tabs shows it again.', s.collapseToolbar, 'collapseToolbar'),
         toggle('Liquid glass animations', 'A glass pill that slides between tabs, a glow that follows your pointer and a ripple when you press. Turns itself off if your system asks for reduced motion.', s.glassMotion, 'glassMotion'),
         toggle('Vertical tabs (experimental)', 'Shows your tabs in a list down the left side instead of a row on top.', s.verticalTabs, 'verticalTabs'),
         toggle('Restore tabs on launch', null, s.restoreSession, 'restoreSession'),
@@ -1260,6 +1378,7 @@
     }
     if (lastActive && lastActive !== s.activeId && !$('findbar').hidden) { hidePop($('findbar')); $('findcount').textContent = ''; }
     lastActive = s.activeId;
+    doc.classList.toggle('tbhide', !!s.tbHidden);
     if (s.stripH && s.stripH !== STRIP) { STRIP = s.stripH; doc.style.setProperty('--strip', STRIP + 'px'); requestLayout(); }
     doc.classList.toggle('vtabs', (s.sideW || 0) > 0);
     renderCaption();
@@ -1281,6 +1400,7 @@
     if (c.name === 'focusAddress') addr.focus();
     else if (c.name === 'find') openFind();
     else if (c.name === 'tabsearch') openTabSearch();
+    else if (c.name === 'screenshot') openShot();
     else if (c.name === 'panel' && ['history', 'bookmarks', 'downloads', 'settings'].includes(c.arg)) openSheet(c.arg);
   });
 
